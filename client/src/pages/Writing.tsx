@@ -748,24 +748,27 @@ export default function Writing() {
     <div dir="rtl" className="activity-page writing-workspace-page">
       <ActivityHeader title={selectedTopic.title} eyebrow="مهارة الكتابة" description="رتّب أفكارك، واكتب نصك، ثم راجع ما يمكنك تحسينه." backLabel="اختر موضوعًا آخر" onBack={()=>{setView("topics");setResult(null);setText("");stopAll();}} icon={PenLine} />
       <div className="activity-body">
-        <div className="surface-card bg-white rounded-2xl p-5 shadow">
+        <div className="surface-card writing-editor-layout">
 
 
-          {/* صورة الموضوع (Placeholder قابل للاستبدال) */}
+          <aside className="writing-context" aria-label="الصورة وعناصر الوصف">
           {selectedTopic.image && (
-            <div className="rounded-xl overflow-hidden mb-3" style={{ aspectRatio: "16/9", background: "#fef3e2" }}>
+            <div className="writing-context-photo">
               <img src={selectedTopic.image} alt={selectedTopic.title} className="w-full h-full object-cover"
                 onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
             </div>
           )}
 
-          <div className="bg-[#faf6e9] rounded-xl p-3 mb-3 text-right border border-[#f3ecd5]">
+          <div className="writing-context-hints">
             <p className="text-sm text-[#8a7247] font-semibold mb-2">📌 اسْتَعِنْ بِهَذِهِ الْعَنَاصِرِ:</p>
             <div className="flex gap-2 flex-wrap">
               {selectedTopic.hints.map(h => <span key={h} className="text-xs bg-white text-[#8a7247] px-2 py-1 rounded-full border border-[#e8dbb7]">{h}</span>)}
             </div>
           </div>
-          <textarea value={text} disabled={loading} onChange={(e) => { setText(e.target.value); setResult(null); }}
+          </aside>
+          <section className="writing-composer" aria-label="الكتابة والتقييم">
+          <label htmlFor="writing-draft" className="writing-draft-label">مساحة لنصّك</label>
+          <textarea id="writing-draft" value={text} disabled={loading} onChange={(e) => { setText(e.target.value); setResult(null); }}
             placeholder="اكْتُبْ هُنَا..."
             aria-label="مساحة كتابة النص" className="writing-workspace w-full rounded-xl text-right resize-y focus:outline-none"
             style={{ fontFamily: "var(--font-brand)", fontSize: "16px" }} />
@@ -793,6 +796,7 @@ export default function Writing() {
             style={{ background: "var(--primary)" }}>
             {loading ? "⏳ جَارٍ التَّقْيِيمُ..." : "🏛️ تَقْيِيمُ الْكِتَابَةِ"}
           </button>
+          </section>
         </div>
         {loading && <ResultSkeleton label="جَارٍ تَحْلِيلُ نَصِّكَ..." />}
         {result && !loading && <WritingResult result={result} originalText={text} contextSuggestions={contextSuggestions} />}

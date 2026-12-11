@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { ViewportPortal } from "./ViewportPortal";
+import { useEffect, useState } from "react";
 
 interface Step {
   emoji: string;
@@ -34,15 +35,24 @@ const STEPS: Step[] = [
   },
 ];
 
-export function OnboardingTour({ onFinish }: { onFinish: () => void }) {
+export function OnboardingTour({ onFinish, onPlayWelcome = () => {} }: { onFinish: () => void; onPlayWelcome?: () => void }) {
   const [i, setI] = useState(0);
   const isLast = i === STEPS.length - 1;
   const step = STEPS[i];
 
+  // لا نسمح بتمرير الصفحة الموجودة خلف الجولة، حتى لا تتحرك النافذة خارج
+  // منطقة الرؤية في Safari على الهاتف.
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, []);
+
   return (
+    <ViewportPortal>
     <div
       dir="rtl"
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4"
+      className="viewport-dialog-overlay fixed inset-0 z-[100] flex items-center justify-center p-4"
       style={{ background: "rgba(0,0,0,0.55)", backdropFilter: "blur(2px)" }}
     >
       <div
@@ -54,6 +64,12 @@ export function OnboardingTour({ onFinish }: { onFinish: () => void }) {
           {step.title}
         </h2>
         <p className="text-gray-500 text-sm leading-relaxed mt-3 mb-5">{step.body}</p>
+
+        {i === 0 && (
+          <button type="button" className="tour-audio-button" onClick={onPlayWelcome}>
+            <span aria-hidden="true">🔊</span> اسْتَمِعْ إِلَى التَّحِيَّةِ
+          </button>
+        )}
 
         {/* نقاط التقدّم */}
         <div className="flex justify-center gap-1.5 mb-5">
@@ -95,5 +111,6 @@ export function OnboardingTour({ onFinish }: { onFinish: () => void }) {
         )}
       </div>
     </div>
+    </ViewportPortal>
   );
 }

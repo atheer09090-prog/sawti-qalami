@@ -1,3 +1,4 @@
+import { ViewportPortal } from "./ViewportPortal";
 import { useEffect, useState } from "react";
 import { submitSus, getMySus } from "@/lib/api";
 
@@ -54,7 +55,8 @@ export function SusSurvey({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 overflow-y-auto"
+    <ViewportPortal>
+    <div className="viewport-dialog-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 overflow-y-auto"
       style={{ background: "rgba(0,0,0,0.5)" }} onClick={onClose}>
       <div dir="rtl" className="program-dialog bg-white rounded-3xl p-6 shadow-2xl w-full max-w-lg my-8"
         style={{ fontFamily: "var(--font-brand)" }} onClick={(e) => e.stopPropagation()}>
@@ -152,5 +154,6 @@ export function SusSurvey({ onClose }: { onClose: () => void }) {
         )}
       </div>
     </div>
+    </ViewportPortal>
   );
 }

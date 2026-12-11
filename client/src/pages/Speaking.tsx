@@ -147,73 +147,36 @@ const TOPIC_ACTIVITIES: Record<string, TopicActivity> = {
 };
 
 function TopicBriefing({ topic, data, started, onBack, onStart }: { topic: string; data: TopicActivity; started: boolean; onBack: () => void; onStart: () => void }) {
-  return (
-    <div>
-      <button onClick={onBack} className="text-green-800 text-sm mb-3 flex items-center gap-1">← تَغْيِيرُ الْمَوْضُوعِ</button>
-
-      {/* ١) الوسيلة البصرية: منشور توعوي نصّي (إن وُجد)، وإلا صورة أو فيديو */}
-      {data.poster ? (
-        <div className="rounded-2xl overflow-hidden mb-4 shadow-sm border-2" style={{ borderColor: "#075348" }}>
-          <div className="p-3 text-center" style={{ background: "var(--primary)" }}>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-white/25 text-white">📢 مَنْشُورٌ تَوْعَوِيٌّ</span>
-          </div>
-          <div className="p-5 text-center" style={{ background: "#f7fbf8" }}>
-            <p className="font-bold text-xl mb-3" style={{ color: "#075348" }}>{data.poster.title}</p>
-            <p className="text-gray-700 text-sm leading-loose">{data.poster.body}</p>
-          </div>
-        </div>
-      ) : (
-        <div className="rounded-2xl overflow-hidden mb-4 shadow-sm" style={{ aspectRatio: "16/9", background: "#e9f0df" }}>
-          {data.video ? (
-            <video controls className="w-full h-full object-cover" src={data.video} />
-          ) : (
-            <img src={data.image} alt={topic} className="w-full h-full object-cover"
-              onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
-          )}
-        </div>
-      )}
-
-      <h2 className="text-right font-bold text-xl mb-4" style={{ color: "#075348" }}>{TOPIC_ICONS[topic] ?? "📌"} {topic}</h2>
-
-      {/* ٢) بطاقة أهداف النشاط */}
-      <div className="rounded-2xl p-4 mb-4 shadow-sm" style={{ background: "#fff" }}>
-        <p className="font-bold text-right mb-2" style={{ color: "#075348" }}>🎯 أَهْدَافُ النَّشَاطِ</p>
-        <ul className="text-right text-gray-700 text-sm space-y-1.5 leading-relaxed">
-          {data.objectives.map((o, i) => <li key={i}>• {o}</li>)}
-        </ul>
+  return <div className="topic-briefing">
+    <button onClick={onBack} className="activity-back topic-change-button">← تَغْيِيرُ الْمَوْضُوعِ</button>
+    <div className="topic-briefing-grid">
+      <aside className="topic-reference" aria-label="مرجع الموضوع وأهدافه">
+        {data.poster ? <section className="topic-reference-poster">
+          <span className="studio-eyebrow">📢 مَنْشُورٌ تَوْعَوِيٌّ</span>
+          <h3>{data.poster.title}</h3><p>{data.poster.body}</p>
+        </section> : <div className="topic-reference-media">
+          {data.video ? <video controls src={data.video} /> : <img src={data.image} alt={topic} onError={e => { e.currentTarget.style.display = "none"; }} />}
+        </div>}
+        <h2 className="topic-reference-title">{TOPIC_ICONS[topic] ?? "📌"} {topic}</h2>
+        <section className="briefing-section">
+          <h3>🎯 أَهْدَافُ النَّشَاطِ</h3>
+          <ul>{data.objectives.map((o, i) => <li key={i}>{o}</li>)}</ul>
+        </section>
+      </aside>
+      <div className="topic-preparation">
+        <section className="briefing-section">
+          <h3>🗝️ كَلِمَاتٌ تُسَاعِدُكَ</h3>
+          <div className="briefing-keywords">{data.keywords.map((k, i) => <span key={i}>{k}</span>)}</div>
+        </section>
+        <section className="briefing-section briefing-questions">
+          <h3>❓ أَسْئِلَةٌ تُسَاعِدُكَ عَلَى التَّحَدُّثِ</h3>
+          <ul>{data.questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
+        </section>
+        {!started ? <button onClick={onStart} className="sawti-btn-primary briefing-start">ابْدَأِ التَّحَدُّثَ 🎙️</button>
+          : <p className="briefing-recording-note">تَحَدَّثْ الْآنَ مُسْتَعِينًا بِهَذِهِ الْأَفْكَارِ ↓</p>}
       </div>
-
-      {/* ٣) بطاقة الكلمات المساعدة */}
-      <div className="rounded-2xl p-4 mb-4 shadow-sm" style={{ background: "#fff" }}>
-        <p className="font-bold text-right mb-3" style={{ color: "#075348" }}>🗝️ كَلِمَاتٌ تُسَاعِدُكَ</p>
-        <div className="flex flex-wrap gap-2 justify-end">
-          {data.keywords.map((k, i) => (
-            <span key={i} className="text-sm px-3 py-1.5 rounded-full font-medium" style={{ background: "#e9f0df", color: "#075348" }}>{k}</span>
-          ))}
-        </div>
-      </div>
-
-      {/* ٤) بطاقة الأسئلة الإرشادية */}
-      <div className="rounded-2xl p-4 mb-5 shadow-sm" style={{ background: "#fff" }}>
-        <p className="font-bold text-right mb-2" style={{ color: "#075348" }}>❓ أَسْئِلَةٌ تُسَاعِدُكَ عَلَى التَّحَدُّثِ</p>
-        <ul className="text-right text-gray-700 text-sm space-y-1.5 leading-relaxed">
-          {data.questions.map((q, i) => <li key={i}>• {q}</li>)}
-        </ul>
-      </div>
-
-      {/* ٥) زر بدء التحدث — يختفي بعد الضغط ليُفسح المجال لواجهة التسجيل أسفله،
-             بينما تبقى الأهداف والكلمات والأسئلة ظاهرة طوال وقت التحدث */}
-      {!started ? (
-        <button onClick={onStart}
-          className="w-full py-4 rounded-2xl text-white font-bold text-lg shadow-sm active:scale-[0.98] transition-all"
-          style={{ background: "var(--primary)" }}>
-          ابْدَأِ التَّحَدُّثَ 🎙️
-        </button>
-      ) : (
-        <p className="text-center text-sm text-gray-400">⬇️ تَحَدَّثْ الْآنَ مُسْتَعِينًا بِمَا سَبَقَ</p>
-      )}
     </div>
-  );
+  </div>;
 }
 
 export default function Speaking() {

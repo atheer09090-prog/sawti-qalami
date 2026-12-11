@@ -271,7 +271,7 @@
   .record-control[aria-pressed="true"] { animation:record-pulse 1.8s ease-out infinite; }
   .processing-state { border:1px solid var(--border); box-shadow:var(--shadow-card); }
 }
-@keyframes page-appear { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+@keyframes page-appear { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
 @keyframes subtle-pulse { 50% { opacity:.55; } }
 @keyframes record-pulse { 50% { box-shadow:0 0 0 10px rgb(185 28 28 / 8%); } }
 @media (max-width:900px) {

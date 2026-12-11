@@ -1,6 +1,25 @@
 export const API_BASE = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "/api" : "https://sawti-0k3n.onrender.com/api")).replace(/\/+$/, "");
 
 /**
+ * لا نترك واجهة الطالب معلّقة إلى ما لا نهاية عند انقطاع الشبكة أو تأخر
+ * الخادم الخارجي. تُلغى الطلبات التفاعلية بعد مهلة واضحة كي يعود الزر قابلًا
+ * للاستخدام وتظهر رسالة المحاولة مجددًا.
+ */
+async function boundedFetch(url: string, init: RequestInit = {}, timeoutMs = 35_000): Promise<Response> {
+  const controller = new AbortController();
+  const upstream = init.signal;
+  const onAbort = () => controller.abort();
+  if (upstream) upstream.addEventListener("abort", onAbort, { once: true });
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timeout);
+    if (upstream) upstream.removeEventListener("abort", onAbort);
+  }
+}
+
+/**
  * "إيقاظ" مبكر للخادم الخلفي. على خطة Render المجانية، يدخل الخادم في
  * سُبات بعد فترة خمول، وأول طلب بعده يستغرق حتى دقيقة كاملة. نستدعي
  * هذا فور فتح صفحة الدخول (قبل أن يبدأ الطالب حتى بالكتابة) حتى يبدأ
@@ -8,7 +27,7 @@ export const API_BASE = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 
  * لا ننتظر نتيجته ولا نتعامل مع فشله — مجرد "نبضة" غير مؤثرة.
  */
 export function warmUpServer() {
-  fetch(`${API_BASE}/health`).catch(() => {});
+  void boundedFetch(`${API_BASE}/health`, {}, 8_000).catch(() => {});
 }
 
 /** خطأ قادم من الخادم برسالة عربية جاهزة للعرض للطالب (detail). */
@@ -128,7 +147,7 @@ export async function evaluateWriting(
 export type AskResult = { ok: true; answer: string } | EvalFailure;
 export async function askSmartTeacher(question: string): Promise<AskResult> {
   try {
-    const res = await fetch(`${API_BASE}/eval/ask`, {
+    const res = await boundedFetch(`${API_BASE}/eval/ask`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeaders() },
       body: JSON.stringify({ question }),
@@ -228,7 +247,7 @@ export async function registerAccount(payload: {
   legacy_name?: string; legacy_grade?: string;
 }): Promise<AuthResult> {
   try {
-    const res = await fetch(`${AUTH_BASE}/register`, {
+    const res = await boundedFetch(`${AUTH_BASE}/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -243,7 +262,7 @@ export async function registerAccount(payload: {
 
 export async function guestLogin(): Promise<AuthResult> {
   try {
-    const res = await fetch(`${AUTH_BASE}/guest-login`, { method: "POST" });
+    const res = await boundedFetch(`${AUTH_BASE}/guest-login`, { method: "POST" });
     const data = await res.json();
     if (!res.ok) return { ok: false, error: data?.detail || "تعذّر الدخول التجريبي" };
     return { ok: true, token: data.token, user: data.user };
@@ -254,7 +273,7 @@ export async function guestLogin(): Promise<AuthResult> {
 
 export async function loginAccount(email: string, password: string): Promise<AuthResult> {
   try {
-    const res = await fetch(`${AUTH_BASE}/login`, {
+    const res = await boundedFetch(`${AUTH_BASE}/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),

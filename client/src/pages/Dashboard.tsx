@@ -1,6 +1,7 @@
+import { ViewportPortal } from "@/components/ViewportPortal";
 import { Link } from "wouter";
 import { LearningCards } from "@/components/ProductUI";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
 import { getState, setState, StudentData, logout } from "@/lib/store";
@@ -11,10 +12,12 @@ import { OnboardingTour } from "@/components/OnboardingTour";
 import { SusSurvey } from "@/components/SusSurvey";
 
 /* ── Welcome Popup ── */
-function WelcomePopup({ name, onClose }: { name: string; onClose: () => void }) {
+function WelcomePopup({ name, onClose, onPlay }: { name: string; onClose: () => void; onPlay: () => void }) {
   return (
+    <ViewportPortal>
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center"
+      dir="rtl"
+      className="viewport-dialog-overlay fixed inset-0 z-50 flex items-center justify-center"
       style={{ background: "rgba(0,0,0,0.35)", backdropFilter: "blur(3px)" }}
       onClick={onClose}
     >
@@ -33,13 +36,21 @@ function WelcomePopup({ name, onClose }: { name: string; onClose: () => void }) 
         <p className="text-gray-500 mt-2 mb-1" style={{ fontFamily: "var(--font-brand)" }} dir="rtl">
           هَيَّا نَتَعَلَّمُ وَنُبْدِعُ مَعًا ✨
         </p>
-        <p
-          className="text-amber-600 text-sm cursor-pointer mt-4 font-bold"
+        <button
+          type="button"
+          className="welcome-audio-button"
+          onClick={onPlay}
+          aria-label="استمع إلى التحية"
+        >
+          <span aria-hidden="true">🔊</span> اسْتَمِعْ إِلَى التَّحِيَّةِ
+        </button>
+        <button type="button"
+          className="text-amber-700 text-sm cursor-pointer mt-4 font-bold"
           style={{ fontFamily: "var(--font-brand)" }}
           onClick={onClose}
         >
           انْقُرْ لِلْمُتَابَعَةِ
-        </p>
+        </button>
       </div>
       <style>{`
         @keyframes popIn {
@@ -48,6 +59,7 @@ function WelcomePopup({ name, onClose }: { name: string; onClose: () => void }) 
         }
       `}</style>
     </div>
+    </ViewportPortal>
   );
 }
 
@@ -146,6 +158,20 @@ export default function Dashboard() {
   const [showRating, setShowRating] = useState(false);
   const [showTour, setShowTour] = useState(false);
 
+  // Safari لا يضمن تشغيل الصوت الذي يبدأ تلقائيًا بعد انتقال الصفحة. نُبقي
+  // المحاولة التلقائية، ونوفّر زرًا داخل الترحيب لتشغيله بلمسة الطالب دائمًا.
+  const playWelcome = useCallback(() => {
+    playSound(audioFile("/assets/welcome.mp3"), 0.5);
+  }, []);
+
+  const showWelcome = useCallback((name: string) => {
+    const sessionKey = `welcome_session_${name}`;
+    if (sessionStorage.getItem(sessionKey)) return;
+    sessionStorage.setItem(sessionKey, "1");
+    setShowPopup(true);
+    playWelcome();
+  }, [playWelcome]);
+
   useEffect(() => {
     const s = getState();
     if (!s.name) { setLocation("/"); return; }
@@ -163,21 +189,16 @@ export default function Dashboard() {
     }
 
     // Play welcome ONCE per browser session (not once ever)
-    const sessionKey = `welcome_session_${s.name}`;
-    const alreadyShown = sessionStorage.getItem(sessionKey);
-    if (!alreadyShown) {
-      sessionStorage.setItem(sessionKey, "1");
-      playSound(audioFile("/assets/welcome.mp3"), 0.5);
-      const t = setTimeout(() => setShowPopup(true), 500);
-      return () => { clearTimeout(t); };
-    }
+    showWelcome(s.name);
     // Already shown this session — no sound, no popup
-  }, []);
+  }, [setLocation, showWelcome]);
 
   function finishTour() {
     setState((prev) => ({ ...prev, onboardingSeen: true }));
     setStudent((prev) => ({ ...prev, onboardingSeen: true }));
     setShowTour(false);
+    // تأتي هذه الدعوة مباشرة من زر في الجولة، لذا يسمح Safari بتشغيل الصوت.
+    showWelcome(student.name);
   }
 
   const chartData = [
@@ -191,8 +212,8 @@ export default function Dashboard() {
       dir="rtl"
       style={{ fontFamily: "var(--font-brand)", minHeight: "100vh" }}
     >
-      {showTour && <OnboardingTour onFinish={finishTour} />}
-      {showPopup && <WelcomePopup name={student.name} onClose={() => setShowPopup(false)} />}
+      {showTour && <OnboardingTour onFinish={finishTour} onPlayWelcome={playWelcome} />}
+      {showPopup && <WelcomePopup name={student.name} onClose={() => setShowPopup(false)} onPlay={playWelcome} />}
       <div className="page-container studio-dashboard">
         <header className="studio-welcome"><div><p className="studio-eyebrow">مساحتك للتعلّم · {student.grade}</p><h1>مرحبًا، {student.name}<span>مساحة لصوتك وإبداع لقلمك</span></h1><p>هَيَّا نَتَعَلَّمُ وَنُبْدِعُ مَعًا</p><Link href="/skills" className="studio-text-link">اختر تدريبك اليوم <span aria-hidden="true">↖</span></Link></div><div className="studio-art" aria-hidden="true"><img src="/assets/learning-together.webp" alt="" /><span className="studio-art-label">أتعلم · أبدع · أغير</span></div></header>
         <div className="studio-stats" aria-label="ملخص تقدمك">
