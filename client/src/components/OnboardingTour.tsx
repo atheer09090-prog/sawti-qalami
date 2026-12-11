@@ -35,7 +35,7 @@ const STEPS: Step[] = [
   },
 ];
 
-export function OnboardingTour({ onFinish, onPlayWelcome = () => {} }: { onFinish: () => void; onPlayWelcome?: () => void }) {
+export function OnboardingTour({ onFinish }: { onFinish: () => void }) {
   const [i, setI] = useState(0);
   const isLast = i === STEPS.length - 1;
   const step = STEPS[i];
@@ -64,12 +64,6 @@ export function OnboardingTour({ onFinish, onPlayWelcome = () => {} }: { onFinis
           {step.title}
         </h2>
         <p className="text-gray-500 text-sm leading-relaxed mt-3 mb-5">{step.body}</p>
-
-        {i === 0 && (
-          <button type="button" className="tour-audio-button" onClick={onPlayWelcome}>
-            <span aria-hidden="true">🔊</span> اسْتَمِعْ إِلَى التَّحِيَّةِ
-          </button>
-        )}
 
         {/* نقاط التقدّم */}
         <div className="flex justify-center gap-1.5 mb-5">

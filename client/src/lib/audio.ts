@@ -6,6 +6,7 @@
 let _bgAudio: HTMLAudioElement | null = null;
 let _effectAudio: HTMLAudioElement | null = null;
 let _gender: "male" | "female" = "male";
+const _primedWelcomeAudio = new Map<string, HTMLAudioElement>();
 
 /* ── Gender ── */
 export function setGender(g: "male" | "female") { _gender = g; }
@@ -34,10 +35,34 @@ export function stopAll() {
 
 export function stopSound() { stopAll(); }
 
+/**
+ * يطلب Safari أن يبدأ الصوت من لمسة حقيقية. نُهيّئ نسختَي التحية بصمت
+ * عند ضغط الطالب على «تسجيل الدخول»، ثم نبدأ النسخة المناسبة تلقائيًا
+ * فور وصوله للوحة التحكم من دون إظهار زر إضافي.
+ */
+export function primeWelcomeAudio() {
+  if (typeof window === "undefined") return;
+  ["/assets/welcome.mp3", "/assets/Welcome-girl.mp3"].forEach((src) => {
+    const absoluteSrc = new URL(src, window.location.href).href;
+    if (_primedWelcomeAudio.has(absoluteSrc)) return;
+    const a = new Audio(src);
+    a.muted = true;
+    a.setAttribute("playsinline", "");
+    void a.play().then(() => {
+      a.pause();
+      a.currentTime = 0;
+      a.muted = false;
+      _primedWelcomeAudio.set(a.src, a);
+    }).catch(() => {});
+  });
+}
+
 /* ── Play background/intro audio ── */
 export function playSound(src: string, vol = 0.5): HTMLAudioElement {
   stopAll();
-  const a = new Audio(src);
+  const absoluteSrc = new URL(src, window.location.href).href;
+  const a = _primedWelcomeAudio.get(absoluteSrc) ?? new Audio(src);
+  _primedWelcomeAudio.delete(absoluteSrc);
   a.volume = vol;
   a.play().catch(() => {});
   _bgAudio = a;

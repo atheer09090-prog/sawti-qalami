@@ -2,7 +2,7 @@ import { Brand } from "@/components/ProductUI";
 import { useState, useEffect, useId, useRef } from "react";
 import { useLocation } from "wouter";
 import { getState, setState, loadMyStudentFromServer, prefetchMyStudentRecord } from "@/lib/store";
-import { stopSound, setGender } from "@/lib/audio";
+import { primeWelcomeAudio, stopSound, setGender } from "@/lib/audio";
 import { describeError, registerAccount, loginAccount, guestLogin, setToken, getToken, fetchMe, warmUpServer } from "@/lib/api";
 
 const AVATARS = [
@@ -83,6 +83,7 @@ export default function Login() {
     restoreRequest.current?.abort();
     setRestoringSession(false);
     setBusy(true);
+    primeWelcomeAudio();
     void import("./Dashboard").catch(() => {});
   }
 

@@ -12,7 +12,7 @@ import { OnboardingTour } from "@/components/OnboardingTour";
 import { SusSurvey } from "@/components/SusSurvey";
 
 /* ── Welcome Popup ── */
-function WelcomePopup({ name, onClose, onPlay }: { name: string; onClose: () => void; onPlay: () => void }) {
+function WelcomePopup({ name, onClose }: { name: string; onClose: () => void }) {
   return (
     <ViewportPortal>
     <div
@@ -36,14 +36,6 @@ function WelcomePopup({ name, onClose, onPlay }: { name: string; onClose: () => 
         <p className="text-gray-500 mt-2 mb-1" style={{ fontFamily: "var(--font-brand)" }} dir="rtl">
           هَيَّا نَتَعَلَّمُ وَنُبْدِعُ مَعًا ✨
         </p>
-        <button
-          type="button"
-          className="welcome-audio-button"
-          onClick={onPlay}
-          aria-label="استمع إلى التحية"
-        >
-          <span aria-hidden="true">🔊</span> اسْتَمِعْ إِلَى التَّحِيَّةِ
-        </button>
         <button type="button"
           className="text-amber-700 text-sm cursor-pointer mt-4 font-bold"
           style={{ fontFamily: "var(--font-brand)" }}
@@ -158,18 +150,17 @@ export default function Dashboard() {
   const [showRating, setShowRating] = useState(false);
   const [showTour, setShowTour] = useState(false);
 
-  // Safari لا يضمن تشغيل الصوت الذي يبدأ تلقائيًا بعد انتقال الصفحة. نُبقي
-  // المحاولة التلقائية، ونوفّر زرًا داخل الترحيب لتشغيله بلمسة الطالب دائمًا.
+  // تُهيّأ التحية مع ضغطة تسجيل الدخول، فتعمل تلقائيًا في Safari بعد الانتقال.
   const playWelcome = useCallback(() => {
     playSound(audioFile("/assets/welcome.mp3"), 0.5);
   }, []);
 
-  const showWelcome = useCallback((name: string) => {
+  const showWelcome = useCallback((name: string, showDialog = true) => {
     const sessionKey = `welcome_session_${name}`;
     if (sessionStorage.getItem(sessionKey)) return;
     sessionStorage.setItem(sessionKey, "1");
-    setShowPopup(true);
     playWelcome();
+    if (showDialog) setShowPopup(true);
   }, [playWelcome]);
 
   useEffect(() => {
@@ -184,8 +175,9 @@ export default function Dashboard() {
     // الجولة التعريفية: تُعرض مرة واحدة فقط لكل طالب (وليس لكل جلسة
     // متصفح كالترحيب)، ويمكن فتحها مرة أخرى لاحقًا من زر "؟" في الأعلى.
     if (!s.onboardingSeen) {
+      showWelcome(s.name, false);
       setShowTour(true);
-      return; // لا داعي لعرض الترحيب أيضًا فوق الجولة في نفس الزيارة
+      return;
     }
 
     // Play welcome ONCE per browser session (not once ever)
@@ -197,8 +189,6 @@ export default function Dashboard() {
     setState((prev) => ({ ...prev, onboardingSeen: true }));
     setStudent((prev) => ({ ...prev, onboardingSeen: true }));
     setShowTour(false);
-    // تأتي هذه الدعوة مباشرة من زر في الجولة، لذا يسمح Safari بتشغيل الصوت.
-    showWelcome(student.name);
   }
 
   const chartData = [
@@ -212,8 +202,8 @@ export default function Dashboard() {
       dir="rtl"
       style={{ fontFamily: "var(--font-brand)", minHeight: "100vh" }}
     >
-      {showTour && <OnboardingTour onFinish={finishTour} onPlayWelcome={playWelcome} />}
-      {showPopup && <WelcomePopup name={student.name} onClose={() => setShowPopup(false)} onPlay={playWelcome} />}
+      {showTour && <OnboardingTour onFinish={finishTour} />}
+      {showPopup && <WelcomePopup name={student.name} onClose={() => setShowPopup(false)} />}
       <div className="page-container studio-dashboard">
         <header className="studio-welcome"><div><p className="studio-eyebrow">مساحتك للتعلّم · {student.grade}</p><h1>مرحبًا، {student.name}<span>مساحة لصوتك وإبداع لقلمك</span></h1><p>هَيَّا نَتَعَلَّمُ وَنُبْدِعُ مَعًا</p><Link href="/skills" className="studio-text-link">اختر تدريبك اليوم <span aria-hidden="true">↖</span></Link></div><div className="studio-art" aria-hidden="true"><img src="/assets/learning-together.webp" alt="" /><span className="studio-art-label">أتعلم · أبدع · أغير</span></div></header>
         <div className="studio-stats" aria-label="ملخص تقدمك">
