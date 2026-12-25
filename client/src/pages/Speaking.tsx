@@ -2,16 +2,15 @@ import { ActivityHeader } from "@/components/ActivityUI";
 import { ArrowLeft, Mic, Square } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { useLocation } from "wouter";
-import { evaluateSpeech, diacritizeText, getSpeakingLessons, describeError, getToken } from "@/lib/api";
+import { evaluateSpeech, getSpeakingLessons, describeError, getToken } from "@/lib/api";
 import { playSound, stopSound, playEffect, stopAll, audioFile } from "@/lib/audio";
 import { setState, getState } from "@/lib/store";
 import { classifyMicError, checkMicSupport, type MicErrorInfo } from "@/lib/mic";
 import { MicPermissionCard, MicDoneNotice } from "@/components/MicPermissionCard";
 import { ResultSkeleton } from "@/components/ResultSkeleton";
 
-// Safari يسجل الميكروفون غالباً داخل حاوية MP4/AAC. المتصفح يستطيع تشغيلها
-// لكن Speechmatics قد يرفض بعض هذه الحاويات من MediaRecorder. نحولها محلياً
-// إلى WAV أحادي القناة قبل الرفع فقط؛ لا نعيد تسجيل الصوت ولا نغير كلام الطالب.
+// Safari يسجل الميكروفون غالباً داخل حاوية MP4/AAC. نحوّله محلياً إلى WAV
+// أحادي القناة قبل الرفع لتكون صيغة التسجيل ثابتة لمحرك التحويل.
 async function normalizeSafariRecording(blob: Blob): Promise<Blob> {
   const type = (blob.type || "").toLowerCase();
   if (!type.includes("mp4") && !type.includes("m4a")) return blob;
@@ -346,11 +345,8 @@ export default function Speaking() {
           setResult(res);
           setPendingRecording(null);
           if (res.transcript) {
-            // Show raw transcript immediately, then enhance with diacritics
+            // اعرض النص الذي فهمه Groq كما هو؛ لا نمرره لنموذج ثانٍ يغيّره.
             setEnhancedTranscript(res.transcript);
-            diacritizeText(res.transcript).then((diacritized) => {
-              if (active()) setEnhancedTranscript(diacritized);
-            });
           }
           const score = res.overall || 0;
           // إن لم يُتعرَّف على أي كلام (نص فارغ) لا تُمنح نجمة؛ كانت تُمنح نجمة واحدة حتى مع الدرجة 0
@@ -605,7 +601,7 @@ export default function Speaking() {
               {/* Transcript */}
               {result.transcript && (
                 <div className="surface-card bg-white rounded-xl p-3 mb-3 border border-green-200">
-                  <p className="text-xs text-gray-400 mb-2 text-left">📝 مَا قُلْتَهُ:</p>
+                  <p className="text-xs text-gray-400 mb-2 text-left">📝 النَّصُّ كَمَا فُهِمَ مِنَ التَّسْجِيلِ:</p>
                   <p className="text-gray-800 leading-loose text-base font-medium text-right" style={{ fontFamily: "var(--font-brand)", lineHeight: "2.2" }}>
                     {(() => {
                       const text = enhancedTranscript || result.transcript;
@@ -657,7 +653,7 @@ export default function Speaking() {
                   { label: "🔗 تَرَابُطُ الْأَفْكَارِ",  value: result.coherence_score,      color: "#8a7247", bg: "#fef3e2", tip: "تسلسل الأفكار بشكل منطقي" },
                   { label: "🌱 رَأْيٌ/اقْتِرَاحٌ",       value: result.opinion_score,        color: "#dc2626", bg: "#fee2e2", tip: "هل قدّمت رأياً أو اقتراحاً مناسباً؟" },
                 ] : [
-                  { label: "🗣️ وُضُوحُ الْكَلَامِ",   value: result.pronunciation,                              color: "#075348", bg: "#e9f0df",  tip: "مدى وضوح كلامك كما فهمه النظام" },
+                  { label: "🗣️ وُضُوحُ التَّسْجِيلِ", value: result.pronunciation,                              color: "#075348", bg: "#e9f0df",  tip: "مدى وضوح التسجيل للمحرّك" },
                   { label: "📝 بِنَاءُ الْجُمَلِ",    value: result.sentence_structure,                         color: "#887247", bg: "#f2efdf",  tip: "ترتيب الكلمات وتكوين الجمل" },
                   { label: "💡 ثَرَاءُ الْمُفْرَدَاتِ", value: result.vocabulary ?? result.grammar ?? 0,          color: "#537561", bg: "#eef2e3",  tip: "تنوع الكلمات المستخدمة" },
                   { label: "🔗 تَرَابُطُ الْأَفْكَارِ", value: result.coherence ?? result.sentence_structure ?? 0, color: "#8a7247", bg: "#fef3e2",  tip: "ترتيب الأفكار وتسلسلها" },
