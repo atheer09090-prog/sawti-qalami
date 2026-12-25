@@ -2,7 +2,7 @@ import { ActivityHeader } from "@/components/ActivityUI";
 import { ArrowLeft, Mic, Square } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { useLocation } from "wouter";
-import { evaluateSpeech, getSpeakingLessons, describeError, getToken } from "@/lib/api";
+import { evaluateSpeech, scoreReviewedSpeech, getSpeakingLessons, describeError, getToken } from "@/lib/api";
 import { playSound, stopSound, playEffect, stopAll, audioFile } from "@/lib/audio";
 import { setState, getState } from "@/lib/store";
 import { classifyMicError, checkMicSupport, type MicErrorInfo } from "@/lib/mic";
@@ -268,6 +268,7 @@ export default function Speaking() {
   useEffect(() => { setRecordingUrl(null); setPendingRecording(null); }, [selectedLesson?.id, selectedTopic]);
   const [timer, setTimer] = useState(0);
   const [result, setResult] = useState<any>(null);
+  const [transcriptReview, setTranscriptReview] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [micError, setMicError] = useState<MicErrorInfo | null>(null);
@@ -307,7 +308,7 @@ export default function Speaking() {
 
   useEffect(() => {
     disposeRecorder();
-    setRecording(false); setTimer(0); setResult(null); setEnhancedTranscript(null); setLoading(false);
+    setRecording(false); setTimer(0); setResult(null); setEnhancedTranscript(null); setTranscriptReview(null); setLoading(false);
   }, [selectedLesson?.id, selectedTopic]);
 
   // Play lesson intro audio when lesson selected — stops any prior sound
@@ -329,6 +330,24 @@ export default function Speaking() {
     if (recording) stopAll();
   }, [recording]);
 
+  function applyScoreResult(res: any) {
+    setResult(res);
+    setTranscriptReview(null);
+    setPendingRecording(null);
+    if (res.transcript) setEnhancedTranscript(res.transcript);
+    const score = res.overall || 0;
+    const noSpeech = !res.transcript || !res.transcript.trim();
+    const newStars = noSpeech ? 0 : score >= 90 ? 5 : score >= 70 ? 4 : score >= 50 ? 3 : score >= 30 ? 2 : 1;
+    setState((prev) => ({
+      ...prev,
+      speakingProgress: Math.max(prev.speakingProgress, score),
+      completedLessons: noSpeech ? prev.completedLessons : Array.from(new Set([...prev.completedLessons, `speaking:${selectedLesson?.id}:${selectedTopic}`])),
+      stars: Math.max(prev.stars, newStars),
+      points: prev.points + Math.round(score / 10),
+    }));
+    playEffect(audioFile(score >= 70 ? "/assets/achievement.mp3" : "/assets/tryagain.mp3"), score >= 70 ? 0.7 : 0.6);
+  }
+
   async function evaluateRecording(blob: Blob) {
     if (loading || evaluationAbortRef.current) return;
     const requestId = ++evaluationIdRef.current;
@@ -342,29 +361,12 @@ export default function Speaking() {
         try {
           const res = await evaluateSpeech(blob, selectedTopic, 0, selectedLesson?.id || "", controller.signal);
           if (!active()) return;
-          setResult(res);
           setPendingRecording(null);
           if (res.transcript) {
-            // اعرض النص الذي فهمه Groq كما هو؛ لا نمرره لنموذج ثانٍ يغيّره.
             setEnhancedTranscript(res.transcript);
           }
-          const score = res.overall || 0;
-          // إن لم يُتعرَّف على أي كلام (نص فارغ) لا تُمنح نجمة؛ كانت تُمنح نجمة واحدة حتى مع الدرجة 0
-          const noSpeech = !res.transcript || !res.transcript.trim();
-          const newStars = noSpeech ? 0 : score >= 90 ? 5 : score >= 70 ? 4 : score >= 50 ? 3 : score >= 30 ? 2 : 1;
-          setState((prev) => ({
-            ...prev,
-            speakingProgress: Math.max(prev.speakingProgress, score),
-            completedLessons: noSpeech ? prev.completedLessons : Array.from(new Set([...prev.completedLessons, `speaking:${selectedLesson?.id}:${selectedTopic}`])),
-            stars: Math.max(prev.stars, newStars),
-            points: prev.points + Math.round(score / 10),
-          }));
-          // Play achievement sound if score >= 70
-          if ((res.overall || 0) >= 70) {
-            playEffect(audioFile("/assets/achievement.mp3"), 0.7);
-          } else {
-            playEffect(audioFile("/assets/tryagain.mp3"), 0.6);
-          }
+          if (res.requires_review) setTranscriptReview(res.transcript || "");
+          else applyScoreResult(res);
         } catch (e) {
           if (active()) setError(describeError(e, "تَعَذَّرَ الِاتِّصَالُ بِالْخَادِمِ. تَأَكَّدْ مِنِ اتِّصَالِكَ بِالإِنْتَرْنِتِ، ثُمَّ حَاوِلْ مَرَّةً أُخْرَى."));
         }
@@ -375,9 +377,26 @@ export default function Speaking() {
         }
   }
 
+  async function scoreReviewedTranscript() {
+    const transcript = transcriptReview?.trim() || "";
+    if (!transcript) { setError("اكتب النص الذي قلته أو أعد التسجيل قبل التقييم."); return; }
+    const requestId = ++evaluationIdRef.current;
+    const controller = new AbortController();
+    evaluationAbortRef.current = controller;
+    setError(""); setLoading(true);
+    try {
+      const res = await scoreReviewedSpeech(transcript, selectedTopic, 0, selectedLesson?.id || "", controller.signal);
+      if (mountedRef.current && requestId === evaluationIdRef.current) applyScoreResult(res);
+    } catch (e) {
+      if (mountedRef.current && requestId === evaluationIdRef.current) setError(describeError(e, "تعذّر تقييم النص الآن. حاول مرة أخرى."));
+    } finally {
+      if (mountedRef.current && requestId === evaluationIdRef.current) { evaluationAbortRef.current = null; setLoading(false); }
+    }
+  }
+
   async function startRecording() {
     if (permissionPendingRef.current || recording || loading) return;
-    setError(""); setResult(null); setMicError(null); setJustFinished(false);
+    setError(""); setResult(null); setTranscriptReview(null); setMicError(null); setJustFinished(false);
     const supportIssue = checkMicSupport();
     if (supportIssue) { setMicError(supportIssue); return; }
     setRecordingUrl(null);
@@ -558,7 +577,7 @@ export default function Speaking() {
 
               {justFinished && !recording && loading && <MicDoneNotice />}
 
-              {!micError && !pendingRecording && !result && (
+              {!micError && !pendingRecording && !result && !transcriptReview && (
                 <div className="text-center mb-4">
                   <button
                     onClick={recording ? stopRecording : startRecording}
@@ -591,6 +610,18 @@ export default function Speaking() {
           )}
 
           {recordingUrl && !recording && <section className="surface-card p-5 mt-4"><h3 className="font-semibold mb-3">استمع إلى تسجيلك</h3><audio controls src={recordingUrl} className="w-full" aria-label="تشغيل تسجيلك الصوتي" />{pendingRecording && !loading && !result && <div className="flex flex-wrap gap-3 mt-4"><button className="sawti-btn-primary flex-1" onClick={() => evaluateRecording(pendingRecording)}>إرسال للتقييم</button><button className="sawti-btn-outline" onClick={startRecording}>إعادة التسجيل</button></div>}</section>}
+
+          {transcriptReview !== null && !loading && (
+            <section className="surface-card bg-[#fffdf7] p-5 mt-4 border border-[#e6d9ba]" dir="rtl">
+              <h3 className="font-bold text-[#075348]">راجِع النَّصَّ قبل التقييم</h3>
+              <p className="text-sm text-gray-600 mt-1 leading-relaxed">قد يخطئ التحويل الصوتي أحيانًا. صحّح النص ليطابق ما قلته، ثم اعتمده. لن تُحتسب الدرجة قبل اعتمادك.</p>
+              <textarea value={transcriptReview} onChange={(e) => setTranscriptReview(e.target.value)} className="w-full min-h-36 mt-3 rounded-xl border border-[#d8dfca] bg-white p-3 text-right leading-loose text-gray-800" aria-label="مراجعة النص المحول" />
+              <div className="flex flex-wrap gap-3 mt-3">
+                <button className="sawti-btn-primary flex-1" onClick={scoreReviewedTranscript}>اعتماد النص وإظهار التقييم</button>
+                <button className="sawti-btn-outline" onClick={startRecording}>إعادة التسجيل</button>
+              </div>
+            </section>
+          )}
 
           {loading && <ResultSkeleton label="جَارٍ تَحْلِيلُ صَوْتِكَ بِالذَّكَاءِ الِاصْطِنَاعِيِّ..." />}
 

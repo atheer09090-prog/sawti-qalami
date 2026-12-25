@@ -127,6 +127,24 @@ export async function evaluateSpeech(
   return res.json();
 }
 
+/** لا يرسل الصوت ثانيةً: يقيم النص بعد أن يراجعه الطالب ويعتمده. */
+export async function scoreReviewedSpeech(
+  transcript: string,
+  referenceText: string = "",
+  studentId: number = 0,
+  lessonId: string = "",
+  signal?: AbortSignal,
+) {
+  const res = await fetch(`${API_BASE}/eval/speech/score`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ transcript, reference_text: referenceText, student_id: studentId, lesson_id: lessonId }),
+    signal,
+  });
+  if (!res.ok) await throwApiError(res, "خطأ في تقييم النص");
+  return res.json();
+}
+
 export async function evaluateWriting(
   text: string,
   minWords: number = 20,
