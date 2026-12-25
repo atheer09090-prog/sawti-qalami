@@ -8,6 +8,63 @@ import { setState, getState } from "@/lib/store";
 import { classifyMicError, checkMicSupport, type MicErrorInfo } from "@/lib/mic";
 import { MicPermissionCard, MicDoneNotice } from "@/components/MicPermissionCard";
 import { ResultSkeleton } from "@/components/ResultSkeleton";
+
+// Safari يسجل الميكروفون غالباً داخل حاوية MP4/AAC. المتصفح يستطيع تشغيلها
+// لكن Speechmatics قد يرفض بعض هذه الحاويات من MediaRecorder. نحولها محلياً
+// إلى WAV أحادي القناة قبل الرفع فقط؛ لا نعيد تسجيل الصوت ولا نغير كلام الطالب.
+async function normalizeSafariRecording(blob: Blob): Promise<Blob> {
+  const type = (blob.type || "").toLowerCase();
+  if (!type.includes("mp4") && !type.includes("m4a")) return blob;
+
+  const SafariAudioContext = (window as Window & typeof globalThis & {
+    webkitAudioContext?: typeof AudioContext;
+  }).webkitAudioContext;
+  const AudioContextClass = window.AudioContext || SafariAudioContext;
+  if (!AudioContextClass) return blob;
+
+  const context = new AudioContextClass();
+  try {
+    const decoded = await context.decodeAudioData(await blob.arrayBuffer());
+    const targetRate = Math.min(16000, decoded.sampleRate);
+    const frames = Math.max(1, Math.ceil(decoded.duration * targetRate));
+    const output = new ArrayBuffer(44 + frames * 2);
+    const view = new DataView(output);
+    const write = (offset: number, value: string) => {
+      for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+    };
+    write(0, "RIFF");
+    view.setUint32(4, 36 + frames * 2, true);
+    write(8, "WAVEfmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, targetRate, true);
+    view.setUint32(28, targetRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    write(36, "data");
+    view.setUint32(40, frames * 2, true);
+
+    const channels = Array.from({ length: decoded.numberOfChannels }, (_, index) => decoded.getChannelData(index));
+    for (let frame = 0; frame < frames; frame++) {
+      const sourceStart = Math.floor(frame * decoded.sampleRate / targetRate);
+      const sourceEnd = Math.max(sourceStart + 1, Math.floor((frame + 1) * decoded.sampleRate / targetRate));
+      let sum = 0;
+      let count = 0;
+      for (const channel of channels) {
+        for (let sample = sourceStart; sample < Math.min(sourceEnd, channel.length); sample++) {
+          sum += channel[sample];
+          count += 1;
+        }
+      }
+      const pcm = Math.max(-1, Math.min(1, count ? sum / count : 0));
+      view.setInt16(44 + frame * 2, pcm < 0 ? pcm * 0x8000 : pcm * 0x7fff, true);
+    }
+    return new Blob([output], { type: "audio/wav" });
+  } finally {
+    await context.close();
+  }
+}
 import { AudioWaveform } from "@/components/AudioWaveform";
 import { SpeakingLessonArt } from "@/components/SpeakingLessonArt";
 
@@ -373,7 +430,15 @@ export default function Speaking() {
         setRecording(false);
         // نستخدم نفس نوع MIME الفعلي الذي سجّل به المتصفح، بدل افتراض "audio/webm"
         // دائماً — هذا يضمن تطابق محتوى الملف مع الصيغة المُرسَلة للباك إند بدقة.
-        const blob = new Blob(chunks, { type: actualMimeType });
+        const recordedBlob = new Blob(chunks, { type: actualMimeType });
+        let blob = recordedBlob;
+        try {
+          blob = await normalizeSafariRecording(recordedBlob);
+        } catch (conversionError) {
+          // يبقى التسجيل الأصلي صالحاً لـGroq كخطة احتياطية، فلا نخفيه عن
+          // الطالب إن تعذر التحويل المحلي في متصفح قديم.
+          console.warn("Could not normalize Safari recording", conversionError);
+        }
         if (blob.size < 1000) {
           setError("التسجيل قصير جدًا أو فارغ. سجّل مرة أخرى وتحدث لثوانٍ.");
           return;
