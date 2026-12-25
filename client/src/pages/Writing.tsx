@@ -3,7 +3,7 @@ import { ArrowLeft, Gamepad2, SpellCheck, PenLine } from "lucide-react";
 import { SkillLibraryHeader } from "@/components/SkillLibraryHeader";
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
-import { evaluateWriting, getWritingTopics, describeError, getToken } from "@/lib/api";
+import { checkSpelling, evaluateWriting, getWritingTopics, describeError, getToken, type SpellError } from "@/lib/api";
 import { playSound, stopSound, playEffect, stopAll, audioFile } from "@/lib/audio";
 import { setState } from "@/lib/store";
 import { ResultSkeleton } from "@/components/ResultSkeleton";
@@ -306,12 +306,59 @@ function errorCountLabel(n: number): string {
   return `${n} خَطَأً`;
 }
 
+function LiveSpellingFeedback({ errors, checking }: { errors: SpellError[]; checking: boolean }) {
+  if (checking) {
+    return <p className="text-xs text-[#607358] text-right mb-2" aria-live="polite">يُراجِعُ الإِمْلَاءَ الآن…</p>;
+  }
+  if (errors.length === 0) return null;
+
+  return (
+    <div className="mb-3 rounded-xl border border-[#f1c9bd] bg-[#fff7f4] p-3 text-right" aria-live="polite">
+      <p className="mb-2 text-sm font-bold text-[#9f3824]">مُرَاجَعَةٌ إِمْلَائِيَّةٌ فَوْرِيَّةٌ — {errors.length} {errors.length === 1 ? "مُلَاحَظَةٌ" : "مُلَاحَظَاتٌ"}</p>
+      <div className="space-y-2">
+        {errors.slice(0, 4).map((error, index) => (
+          <div key={`${error.start}-${error.end}-${index}`} className="rounded-lg bg-white px-3 py-2 text-sm shadow-sm">
+            <span className="font-bold text-red-600 line-through">{error.wrong}</span>
+            <span className="mx-2 text-gray-400">←</span>
+            <span className="font-bold text-[#075348]">{error.correct}</span>
+            <p className="mt-1 text-xs leading-relaxed text-[#66756c]">{error.explanation}</p>
+          </div>
+        ))}
+      </div>
+      {errors.length > 4 && <p className="mt-2 text-xs text-[#7a6850]">و{errors.length - 4} ملاحظات أخرى ستظهر عند تقييم الكتابة.</p>}
+    </div>
+  );
+}
+
 function WritingResult({ result, originalText, contextSuggestions }: { result: any; originalText: string; contextSuggestions: Array<{original: string; suggested: string; rule: string}> }) {
   const [activeError, setActiveError] = useState<number | null>(null);
 
   function renderAnnotatedText() {
     if (errors.length === 0) {
       return <span className="text-gray-700 leading-relaxed">{originalText}</span>;
+    }
+    // الخادم يعيد مواضع الأخطاء الدقيقة. نستخدمها أولاً حتى لا نُميّز كل
+    // تكرار للكلمة نفسها في النص، بل الموضع الذي يحتاج إلى تصحيح فقط.
+    const positioned = errors
+      .filter((error: any) => Number.isInteger(error.start) && Number.isInteger(error.end) && error.start >= 0 && error.end > error.start)
+      .sort((a: any, b: any) => a.start - b.start);
+    if (positioned.length > 0) {
+      const nodes: JSX.Element[] = [];
+      let cursor = 0;
+      positioned.forEach((error: any, index: number) => {
+        if (error.start < cursor || error.end > originalText.length) return;
+        if (cursor < error.start) nodes.push(<span key={`text-${index}`}>{originalText.slice(cursor, error.start)}</span>);
+        nodes.push(
+          <span key={`error-${index}`} className="underline decoration-wavy decoration-red-500 px-0.5 rounded cursor-help"
+            title={`${error.wrong} ← ${error.correct}: ${error.explanation}`}
+            style={{ background: "#fee2e2", color: "#dc2626" }}>
+            {originalText.slice(error.start, error.end)}
+          </span>
+        );
+        cursor = error.end;
+      });
+      if (cursor < originalText.length) nodes.push(<span key="text-end">{originalText.slice(cursor)}</span>);
+      return <span className="leading-loose text-base" style={{ fontFamily: "var(--font-brand)" }}>{nodes}</span>;
     }
     const words = originalText.split(/(\s+)/);
     // بناء قائمة الكلمات التي تنتمي لخطأ متعدد الكلمات
@@ -698,6 +745,8 @@ export default function Writing() {
   const [contextSuggestions, setContextSuggestions] = useState<Array<{original: string; suggested: string; rule: string}>>([]);
   const [loading, setLoading] = useState(false);
   const [writeError, setWriteError] = useState("");
+  const [liveSpellingErrors, setLiveSpellingErrors] = useState<SpellError[]>([]);
+  const [checkingSpelling, setCheckingSpelling] = useState(false);
 
   useEffect(() => {
     if (!selectedTopic) return;
@@ -709,7 +758,27 @@ export default function Writing() {
   const sentenceCount = text.split(/[.!؟]/).filter(s => s.trim()).length;
 
   const evaluationVersion = useRef(0);
+  const spellingVersion = useRef(0);
   useEffect(() => { evaluationVersion.current += 1; setLoading(false); return () => { evaluationVersion.current += 1; }; }, [view, selectedTopic?.id]);
+
+  // ننتظر توقف الكتابة قليلاً قبل الفحص، فلا نرهق الخادم بطلب مع كل حرف.
+  useEffect(() => {
+    const version = ++spellingVersion.current;
+    const draft = text.trim();
+    if (!selectedTopic || draft.split(/\s+/).filter(Boolean).length < 3) {
+      setLiveSpellingErrors([]);
+      setCheckingSpelling(false);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setCheckingSpelling(true);
+      const response = await checkSpelling(draft);
+      if (version !== spellingVersion.current) return;
+      setLiveSpellingErrors(response.ok ? response.errors : []);
+      setCheckingSpelling(false);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [text, selectedTopic?.id]);
 
   async function handleEvaluate() {
     if (wordCount < 10 || loading) return;
@@ -768,7 +837,7 @@ export default function Writing() {
           </aside>
           <section className="writing-composer" aria-label="الكتابة والتقييم">
           <label htmlFor="writing-draft" className="writing-draft-label">مساحة لنصّك</label>
-          <textarea id="writing-draft" value={text} disabled={loading} onChange={(e) => { setText(e.target.value); setResult(null); }}
+          <textarea id="writing-draft" value={text} disabled={loading} onChange={(e) => { setText(e.target.value); setResult(null); setLiveSpellingErrors([]); }}
             placeholder="اكْتُبْ هُنَا..."
             aria-label="مساحة كتابة النص" className="writing-workspace w-full rounded-xl text-right resize-y focus:outline-none"
             style={{ fontFamily: "var(--font-brand)", fontSize: "16px" }} />
@@ -779,6 +848,8 @@ export default function Writing() {
           <div className="w-full h-2 bg-gray-200 rounded-full mt-1 mb-3 overflow-hidden">
             <div className="h-2 rounded-full transition-all" style={{ width: `${Math.min(wordCount / 200 * 100, 100)}%`, background: "#8a7247" }} />
           </div>
+
+          <LiveSpellingFeedback errors={liveSpellingErrors} checking={checkingSpelling} />
 
           {/* تدقيق إملائي فوري أثناء الكتابة */}
           {writeError && (
