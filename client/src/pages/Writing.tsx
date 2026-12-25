@@ -614,6 +614,12 @@ function WritingResult({ result, originalText, contextSuggestions }: { result: a
         </div>
       </div>
 
+      {result.topic_feedback && (
+        <div className={`mx-4 mb-4 rounded-xl p-3 text-sm leading-relaxed ${contentS >= 75 ? "bg-green-50 text-green-800 border border-green-100" : "bg-amber-50 text-amber-900 border border-amber-200"}`}>
+          <strong>📌 ارتباط النص بالموضوع:</strong> {result.topic_feedback}
+        </div>
+      )}
+
       {/* Annotated text */}
       <div className="p-4 border-b border-gray-100">
         <p className="font-bold text-gray-700 mb-2">
